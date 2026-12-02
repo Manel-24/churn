@@ -1,0 +1,239 @@
+schema: '2.0'
+stages:
+  validate:
+    cmd: python -m churn.data.validate
+    deps:
+    - path: data/raw/telco_churn.csv
+      hash: md5
+      md5: 3b0bfab28a8101b4e4fdd08025a5c235
+      size: 970457
+    - path: src/churn/data/validate.py
+      hash: md5
+      md5: 15044f23a637df4f0a47b97c1b9058d2
+      size: 5185
+    params:
+      params.yaml:
+        features:
+          numeric:
+          - tenure
+          - MonthlyCharges
+          - TotalCharges
+          binary:
+          - SeniorCitizen
+          categorical:
+          - gender
+          - Partner
+          - Dependents
+          - PhoneService
+          - MultipleLines
+          - InternetService
+          - OnlineSecurity
+          - OnlineBackup
+          - DeviceProtection
+          - TechSupport
+          - StreamingTV
+          - StreamingMovies
+          - Contract
+          - PaperlessBilling
+          - PaymentMethod
+          engineered: true
+        validation:
+          min_rows: 500
+          max_missing_ratio: 0.05
+          min_target_ratio: 0.05
+    outs:
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 49d9a4603e54aa1df06976f2fac93e86
+      size: 150
+  preprocess:
+    cmd: python -m churn.data.preprocess
+    deps:
+    - path: data/raw/telco_churn.csv
+      hash: md5
+      md5: 3b0bfab28a8101b4e4fdd08025a5c235
+      size: 970457
+    - path: reports/data_validation.json
+      hash: md5
+      md5: 49d9a4603e54aa1df06976f2fac93e86
+      size: 150
+    - path: src/churn/data/preprocess.py
+      hash: md5
+      md5: 7f7c619a41d0ad4df271cb49ce557eb8
+      size: 3200
+    params:
+      params.yaml:
+        data.random_state: 42
+        data.test_size: 0.2
+        features:
+          numeric:
+          - tenure
+          - MonthlyCharges
+          - TotalCharges
+          binary:
+          - SeniorCitizen
+          categorical:
+          - gender
+          - Partner
+          - Dependents
+          - PhoneService
+          - MultipleLines
+          - InternetService
+          - OnlineSecurity
+          - OnlineBackup
+          - DeviceProtection
+          - TechSupport
+          - StreamingTV
+          - StreamingMovies
+          - Contract
+          - PaperlessBilling
+          - PaymentMethod
+          engineered: true
+    outs:
+    - path: data/processed/reference.csv
+      hash: md5
+      md5: c943eb2841415259b9a6719b8b0975bd
+      size: 696316
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 1b6d41806407172806f51c821c5c66a9
+      size: 193840
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 107f6f5378c2b9cfa210dcafa2fe53ad
+      size: 769419
+    - path: reports/data_stats.json
+      hash: md5
+      md5: 9500089993a79e52bec19a23c3ded2a9
+      size: 98
+  train:
+    cmd: python -m churn.models.train
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 1b6d41806407172806f51c821c5c66a9
+      size: 193840
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 107f6f5378c2b9cfa210dcafa2fe53ad
+      size: 769419
+    - path: src/churn/features/build_features.py
+      hash: md5
+      md5: ea71af22f0600ef6e08a5b5875a75fff
+      size: 3229
+    - path: src/churn/models/train.py
+      hash: md5
+      md5: b5f6a2806f55efa3fa058520ae8277c0
+      size: 7173
+    params:
+      params.yaml:
+        evaluate.threshold: 0.5
+        features:
+          numeric:
+          - tenure
+          - MonthlyCharges
+          - TotalCharges
+          binary:
+          - SeniorCitizen
+          categorical:
+          - gender
+          - Partner
+          - Dependents
+          - PhoneService
+          - MultipleLines
+          - InternetService
+          - OnlineSecurity
+          - OnlineBackup
+          - DeviceProtection
+          - TechSupport
+          - StreamingTV
+          - StreamingMovies
+          - Contract
+          - PaperlessBilling
+          - PaymentMethod
+          engineered: true
+        mlflow.experiment_name: churn-prediction
+        train:
+          cv_folds: 5
+          selection_metric: f1
+          candidates:
+          - logistic_regression
+          - random_forest
+          - gradient_boosting
+          models:
+            logistic_regression:
+              C: 1.0
+              max_iter: 2000
+              class_weight: balanced
+            random_forest:
+              n_estimators: 300
+              max_depth: 10
+              min_samples_leaf: 5
+              class_weight: balanced
+              n_jobs: -1
+            gradient_boosting:
+              n_estimators: 200
+              learning_rate: 0.05
+              max_depth: 3
+              subsample: 0.9
+    outs:
+    - path: metrics/train_metrics.json
+      hash: md5
+      md5: f670b7abfe68b41dbdc1080c9a5a9207
+      size: 1633
+    - path: models/model.joblib
+      hash: md5
+      md5: 0b1e5b4e44470edc97b6ed91712cf3f4
+      size: 11481864
+    - path: models/model_meta.json
+      hash: md5
+      md5: 75c66c346cca3a78f160c6e823cd8001
+      size: 305
+  evaluate:
+    cmd: python -m churn.models.evaluate
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: 1b6d41806407172806f51c821c5c66a9
+      size: 193840
+    - path: models/model.joblib
+      hash: md5
+      md5: 0b1e5b4e44470edc97b6ed91712cf3f4
+      size: 11481864
+    - path: src/churn/models/evaluate.py
+      hash: md5
+      md5: 2f4630c75de81969f81b1cf45a387436
+      size: 5156
+    params:
+      params.yaml:
+        evaluate:
+          threshold: 0.5
+          quality_gate:
+            min_roc_auc: 0.8
+            min_f1: 0.55
+            min_recall: 0.5
+    outs:
+    - path: metrics/scores.json
+      hash: md5
+      md5: f50fa9986b4654a6f0ed08f15f5033b7
+      size: 216
+    - path: reports/figures/confusion_matrix.png
+      hash: md5
+      md5: 2d1c0b1281a33e0cc1742e71ac0739ba
+      size: 18727
+    - path: reports/figures/feature_importance.png
+      hash: md5
+      md5: c4242fe64cb674de6326a18e3b3fc684
+      size: 33069
+    - path: reports/figures/pr_curve.png
+      hash: md5
+      md5: 61ad891e6a991b5d23164908f8bec1ec
+      size: 22331
+    - path: reports/figures/roc_curve.png
+      hash: md5
+      md5: 410afc364102f3a03191d4d93855a50e
+      size: 22621
+    - path: reports/reference_predictions.csv
+      hash: md5
+      md5: ba7ed48560a9e9a6063d61b142b935f1
+      size: 27811

@@ -1,0 +1,81 @@
+groups:
+  - name: churn-api
+    rules:
+      - alert: ChurnApiDown
+        expr: up{job="churn-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Churn API {{ $labels.env }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for more than 1 minute."
+
+      - alert: ChurnApiHighLatency
+        expr: histogram_quantile(0.95, sum by (le, env) (rate(churn_api_request_latency_seconds_bucket{endpoint="/predict"}[5m]))) > 0.5
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 prediction latency above 500 ms ({{ $labels.env }})"
+
+      - alert: ChurnApiHighErrorRate
+        expr: |
+          sum by (env) (rate(churn_api_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum by (env) (rate(churn_api_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "More than 5% of requests fail with 5xx ({{ $labels.env }})"
+
+      - alert: ChurnModelNotLoaded
+        expr: churn_model_loaded == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "API {{ $labels.env }} has no model loaded"
+
+  - name: churn-model
+    rules:
+      - alert: ChurnDataDriftDetected
+        expr: churn_data_drift_detected == 1
+        labels: {severity: warning}
+        annotations:
+          summary: "Data drift detected ({{ $value }})"
+          description: "Share of drifted features is above the threshold - retraining is triggered by Airflow."
+
+      - alert: ChurnPredictionDrift
+        expr: churn_prediction_drift_pvalue < 0.01
+        labels: {severity: warning}
+        annotations:
+          summary: "Distribution of served churn probabilities has shifted (KS p < 0.01)"
+
+      - alert: ChurnLiveF1Degraded
+        expr: churn_live_f1 < 0.5
+        labels: {severity: critical}
+        annotations:
+          summary: "Live F1 computed from feedback dropped to {{ $value }}"
+
+      - alert: ChurnMonitoringStale
+        expr: time() - churn_monitoring_last_run_timestamp > 3 * 3600
+        labels: {severity: warning}
+        annotations:
+          summary: "Monitoring DAG has not run for 3 hours"
+
+      - alert: ChurnPipelineTaskFailed
+        expr: time() - churn_pipeline_task_failure_timestamp < 3600
+        labels: {severity: warning}
+        annotations:
+          summary: "Airflow task {{ $labels.dag_id }}.{{ $labels.task_id }} failed in the last hour"
+
+  - name: host
+    rules:
+      - alert: HostHighCpu
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100) > 90
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Host CPU above 90%"
+      - alert: HostLowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Less than 10% memory available"

@@ -1,0 +1,188 @@
+# Full local platform:  docker compose up -d --build
+#   MLflow      http://localhost:5001
+#   Airflow     http://localhost:8080   (admin / admin)
+#   API prod    http://localhost:8000/docs
+#   API staging http://localhost:8001/docs
+#   Prometheus  http://localhost:9090
+#   Grafana     http://localhost:3000   (admin / admin)
+#   Registry    http://localhost:5050/v2/_catalog
+name: churn-mlops
+
+x-airflow-common: &airflow-common
+  image: churn-airflow:latest
+  build:
+    context: .
+    dockerfile: docker/airflow.Dockerfile
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:-mlops}@postgres:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__WEBSERVER__SECRET_KEY: churn-mlops-demo
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: 30
+    AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
+    PROJECT_ROOT: /opt/project
+    PYTHONPATH: /opt/project/src:/opt/airflow/dags
+    MLFLOW_TRACKING_URI: http://mlflow:5000
+    PUSHGATEWAY_URL: pushgateway:9091
+    API_PROD_URL: http://api-prod:8000
+    API_STAGING_URL: http://api-staging:8000
+    GIT_PYTHON_REFRESH: quiet
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - .:/opt/project
+    - ../ci-cd-proj-dvc-remote:/opt/ci-cd-proj-dvc-remote
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    mlflow:
+      condition: service_started
+
+x-api-common: &api-common
+  image: ${API_IMAGE:-churn-api:latest}
+  build:
+    context: .
+    dockerfile: docker/api.Dockerfile
+  depends_on:
+    mlflow:
+      condition: service_started
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mlops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlops}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mlops}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mlflow:
+    image: churn-mlflow:latest
+    build:
+      context: .
+      dockerfile: docker/mlflow.Dockerfile
+    command: >
+      mlflow server
+      --backend-store-uri postgresql://${POSTGRES_USER:-mlops}:${POSTGRES_PASSWORD:-mlops}@postgres:5432/mlflow
+      --artifacts-destination /mlartifacts
+      --serve-artifacts
+      --host 0.0.0.0 --port 5000
+    volumes:
+      - mlflow-artifacts:/mlartifacts
+    ports: ["5001:5000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------- Orchestration ----------------
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate &&
+        airflow users create --role Admin --username ${AIRFLOW_ADMIN_USER:-admin} \
+          --password ${AIRFLOW_ADMIN_PASSWORD:-admin} --firstname MLOps --lastname Admin \
+          --email admin@example.org || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      retries: 10
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # ---------------- Serving (staging + production) ----------------
+  api-staging:
+    <<: *api-common
+    env_file: configs/staging.env
+    volumes:
+      - ./models:/app/models:ro
+      - ./logs/predictions-staging:/app/logs/predictions
+    ports: ["8001:8000"]
+
+  api-prod:
+    <<: *api-common
+    env_file: configs/production.env
+    volumes:
+      - ./models:/app/models:ro
+      - ./logs/predictions:/app/logs/predictions
+    ports: ["8000:8000"]
+
+  # Local Docker registry (CD pushes versioned API images here; GHCR in GitHub Actions)
+  registry:
+    image: registry:2.8.3
+    ports: ["5050:5000"]
+    volumes:
+      - registry-data:/var/lib/registry
+    restart: unless-stopped
+
+  # ---------------- Monitoring ----------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  pushgateway:
+    image: prom/pushgateway:v1.10.0
+    ports: ["9091:9091"]
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    ports: ["9100:9100"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  registry-data:
+  postgres-data:
+  mlflow-artifacts:
+  prometheus-data:
+  grafana-data:

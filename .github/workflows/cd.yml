@@ -1,0 +1,156 @@
+# Continuous Delivery / Deployment
+#   build & push image to GHCR (Docker registry)
+#   -> deploy to STAGING + smoke tests
+#   -> deploy to PRODUCTION (GitHub environment with required reviewers = manual approval)
+#   -> automatic ROLLBACK to the previous production image if prod smoke tests fail
+name: CD
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+      sha_tag: ${{ steps.vars.outputs.sha_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: vars
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/churn-api" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          tags: |
+            type=raw,value=${{ steps.vars.outputs.sha_tag }}
+            type=raw,value=staging
+            type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/ci.txt -e .
+      - name: Get data + train the model artefact to serve
+        # In a real cluster the container pulls models:/churn-model@staging from the
+        # MLflow registry (MODEL_URI). The runner has no registry, so it serves the
+        # model produced by the reproducible pipeline instead (LOCAL_MODEL_PATH fallback).
+        run: |
+          python -m churn.data.ingest
+          python -m churn.pipeline
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy staging container
+        run: |
+          IMAGE=${{ needs.build-and-push.outputs.image }}:${{ needs.build-and-push.outputs.sha_tag }}
+          docker run -d --name churn-staging -p 8001:8000 -e APP_ENV=staging \
+            -v "$PWD/models:/app/models:ro" "$IMAGE"
+          for i in $(seq 1 30); do curl -fs localhost:8001/health | grep -q '"model_loaded":true' && break; sleep 2; done
+      - name: Smoke tests on staging
+        env:
+          API_URL: http://localhost:8001
+        run: pytest tests/smoke -v
+      - if: failure()
+        run: docker logs churn-staging
+
+  deploy-production:
+    needs: [build-and-push, deploy-staging]
+    runs-on: ubuntu-latest
+    environment:
+      name: production   # add "required reviewers" in repo settings -> manual approval gate
+    env:
+      IMAGE: ${{ needs.build-and-push.outputs.image }}
+      SHA_TAG: ${{ needs.build-and-push.outputs.sha_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Keep the current production image as rollback target
+        run: |
+          if docker pull "$IMAGE:production"; then
+            docker tag "$IMAGE:production" "$IMAGE:production-previous"
+            docker push "$IMAGE:production-previous"
+          fi
+      - name: Promote image to production
+        run: |
+          docker pull "$IMAGE:$SHA_TAG"
+          docker tag "$IMAGE:$SHA_TAG" "$IMAGE:production"
+          docker push "$IMAGE:production"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/ci.txt -e .
+      - name: Train artefact + start production container
+        run: |
+          python -m churn.data.ingest && python -m churn.pipeline
+          docker run -d --name churn-prod -p 8000:8000 -e APP_ENV=production \
+            -v "$PWD/models:/app/models:ro" "$IMAGE:production"
+          for i in $(seq 1 30); do curl -fs localhost:8000/health | grep -q '"model_loaded":true' && break; sleep 2; done
+      - name: Smoke tests on production
+        env:
+          API_URL: http://localhost:8000
+        run: pytest tests/smoke -v
+      - name: Rollback on failure
+        if: failure()
+        run: |
+          echo "::error::production smoke tests failed - rolling back"
+          if docker pull "$IMAGE:production-previous"; then
+            docker tag "$IMAGE:production-previous" "$IMAGE:production"
+            docker push "$IMAGE:production"
+            echo "rolled back to the previous production image" >> "$GITHUB_STEP_SUMMARY"
+          fi

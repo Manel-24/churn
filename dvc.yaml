@@ -1,0 +1,76 @@
+# Reproducible training pipeline: `dvc repro` rebuilds only what changed.
+# DAG: validate -> preprocess -> train -> evaluate
+stages:
+  validate:
+    cmd: python -m churn.data.validate
+    deps:
+      - data/raw/telco_churn.csv
+      - src/churn/data/validate.py
+    params:
+      - validation
+      - features
+    outs:
+      - reports/data_validation.json:
+          cache: false
+
+  preprocess:
+    cmd: python -m churn.data.preprocess
+    deps:
+      - data/raw/telco_churn.csv
+      - reports/data_validation.json
+      - src/churn/data/preprocess.py
+    params:
+      - data.test_size
+      - data.random_state
+      - features
+    outs:
+      - data/processed/train.csv
+      - data/processed/test.csv
+      - data/processed/reference.csv
+    metrics:
+      - reports/data_stats.json:
+          cache: false
+
+  train:
+    cmd: python -m churn.models.train
+    deps:
+      - data/processed/train.csv
+      - data/processed/test.csv
+      - src/churn/features/build_features.py
+      - src/churn/models/train.py
+    params:
+      - features
+      - train
+      - evaluate.threshold
+      - mlflow.experiment_name
+    outs:
+      - models/model.joblib
+      - models/model_meta.json:
+          cache: false
+    metrics:
+      - metrics/train_metrics.json:
+          cache: false
+
+  evaluate:
+    cmd: python -m churn.models.evaluate
+    deps:
+      - models/model.joblib
+      - data/processed/test.csv
+      - src/churn/models/evaluate.py
+    params:
+      - evaluate
+    metrics:
+      - metrics/scores.json:
+          cache: false
+    outs:
+      - reports/reference_predictions.csv:
+          cache: false
+    plots:
+      - reports/figures/confusion_matrix.png:
+          cache: false
+      - reports/figures/roc_curve.png:
+          cache: false
+      - reports/figures/pr_curve.png:
+          cache: false
+      - reports/figures/feature_importance.png:
+          cache: false

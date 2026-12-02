@@ -1,0 +1,9 @@
+{
+  "model_type": "random_forest",
+  "run_id": "7f9a8f5f06564ebda600cfff40e4e2e6",
+  "parent_run_id": "13360ba86aaa4ea89700a71d1d3a3c2b",
+  "selection_metric": "cv_f1_mean",
+  "selection_score": 0.6441,
+  "data_md5": "3b0bfab28a8101b4e4fdd08025a5c235",
+  "trained_at": "2026-11-26T20:53:54.844285+00:00"
+}

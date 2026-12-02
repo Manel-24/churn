@@ -1,0 +1,82 @@
+# Single source of truth for every tunable of the pipeline.
+# DVC tracks these keys: changing one invalidates only the dependent stages.
+
+data:
+  source_url: https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv
+  raw_path: data/raw/telco_churn.csv
+  incoming_dir: data/incoming
+  archive_dir: data/archive
+  processed_dir: data/processed
+  id_column: customerID
+  target: Churn
+  test_size: 0.2             # deterministic split on hash(customerID) - see preprocess.hash_split
+  random_state: 42
+
+validation:
+  min_rows: 500
+  max_missing_ratio: 0.05
+  min_target_ratio: 0.05      # each class must represent at least 5% of rows
+
+features:
+  numeric: [tenure, MonthlyCharges, TotalCharges]
+  binary: [SeniorCitizen]
+  categorical:
+    - gender
+    - Partner
+    - Dependents
+    - PhoneService
+    - MultipleLines
+    - InternetService
+    - OnlineSecurity
+    - OnlineBackup
+    - DeviceProtection
+    - TechSupport
+    - StreamingTV
+    - StreamingMovies
+    - Contract
+    - PaperlessBilling
+    - PaymentMethod
+  engineered: true            # add num_services / avg_monthly_spend / long_contract
+
+train:
+  cv_folds: 5
+  selection_metric: f1        # CV mean used to pick the best candidate (balances recall / precision on churners)
+  candidates: [logistic_regression, random_forest, gradient_boosting]
+  models:
+    logistic_regression:
+      C: 1.0
+      max_iter: 2000
+      class_weight: balanced
+    random_forest:
+      n_estimators: 300
+      max_depth: 10
+      min_samples_leaf: 5
+      class_weight: balanced
+      n_jobs: -1
+    gradient_boosting:
+      n_estimators: 200
+      learning_rate: 0.05
+      max_depth: 3
+      subsample: 0.9
+
+evaluate:
+  threshold: 0.5
+  quality_gate:               # a model below these values is never registered
+    min_roc_auc: 0.80
+    min_f1: 0.55
+    min_recall: 0.50
+
+mlflow:
+  experiment_name: churn-prediction
+  registered_model_name: churn-model
+  promotion_metric: f1
+  min_improvement: 0.0        # challenger must be strictly > champion + this to be promoted
+
+monitoring:
+  reference_path: data/processed/reference.csv
+  predictions_log: logs/predictions/predictions.jsonl
+  feedback_log: logs/predictions/feedback.jsonl
+  reports_dir: reports/drift
+  min_samples: 50             # do not compute drift on fewer predictions
+  drift_share_threshold: 0.3  # retrain when > 30% of features drift
+  min_production_f1: 0.50     # retrain when live F1 (from feedback) drops below

@@ -1,0 +1,9 @@
+{
+  "n_rows": 7043,
+  "n_columns": 21,
+  "success": true,
+  "errors": [],
+  "warnings": [
+    "TotalCharges: 0.16% missing (imputed downstream)"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "n_train": 5622,
+  "n_test": 1421,
+  "churn_rate_train": 0.2691,
+  "churn_rate_test": 0.2505
+}

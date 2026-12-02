@@ -1,0 +1,9 @@
+# Everything needed to lint + test (no notebooks / DVC) - used by GitHub Actions
+-r train.txt
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+pydantic==2.9.2
+pytest==8.3.3
+pytest-cov==6.0.0
+httpx==0.27.2
+ruff==0.8.0

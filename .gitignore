@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# Data & artefacts are versioned by DVC, not git
+# (DVC writes its own .gitignore next to every tracked file / pipeline output)
+/data/incoming/*.csv
+/data/archive/*.csv
+
+# Local tracking / runtime state
+mlruns/
+mlartifacts/
+mlflow.db
+logs/
+reports/drift/
+airflow/logs/
+airflow/plugins/__pycache__/
+
+# Env / secrets
+.env
+*.local
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+.deploy/
+
+# Local tool settings / course material
+.claude/settings.local.json
+*.pdf
+.claude

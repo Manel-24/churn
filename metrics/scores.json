@@ -1,0 +1,11 @@
+{
+  "accuracy": 0.76,
+  "precision": 0.5155,
+  "recall": 0.7022,
+  "f1": 0.5945,
+  "roc_auc": 0.827,
+  "pr_auc": 0.6225,
+  "model_type": "random_forest",
+  "quality_gate_passed": true,
+  "quality_gate_failures": []
+}

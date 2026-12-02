@@ -1,0 +1,51 @@
+feature,importance
+Contract_Month-to-month,0.1009061094944569
+long_contract,0.09901895149341984
+tenure,0.09736604239949163
+TotalCharges,0.08254930867814775
+MonthlyCharges,0.05493761587375429
+avg_monthly_spend,0.05450936877422327
+OnlineSecurity_No,0.05208980848775002
+Contract_Two year,0.05156613348859412
+charge_ratio,0.039982696156892386
+TechSupport_No,0.03797209191814675
+InternetService_Fiber optic,0.03466439330199883
+PaymentMethod_Electronic check,0.026640350333024934
+num_services,0.01427573478473181
+Contract_One year,0.013994297227194497
+OnlineBackup_No,0.01330586331504503
+InternetService_DSL,0.013138456456411497
+OnlineSecurity_Yes,0.012401007003356996
+auto_payment,0.010848694122135825
+DeviceProtection_No,0.010708198543282177
+InternetService_No,0.009568435760455409
+TechSupport_Yes,0.008639160202961751
+PaperlessBilling_Yes,0.00847196229912688
+PaperlessBilling_No,0.008329734239139063
+StreamingTV_No internet service,0.007815976073214508
+DeviceProtection_No internet service,0.007712791383555332
+OnlineSecurity_No internet service,0.007642047193584122
+TechSupport_No internet service,0.006833502819671501
+StreamingMovies_No internet service,0.0068285066014430375
+OnlineBackup_No internet service,0.006319779373029273
+StreamingMovies_Yes,0.0062933995741682475
+gender_Male,0.006292344937471533
+gender_Female,0.006191281285448983
+Partner_No,0.0061521640065582
+OnlineBackup_Yes,0.005936079535845567
+StreamingMovies_No,0.00580576396346307
+Dependents_No,0.0058039628069084335
+Partner_Yes,0.005790039694876928
+Dependents_Yes,0.0056404138810681745
+StreamingTV_Yes,0.005617319097102129
+StreamingTV_No,0.005121302597826707
+MultipleLines_No,0.004909074514369195
+PaymentMethod_Bank transfer (automatic),0.004647138090344593
+MultipleLines_Yes,0.004583519240033304
+PaymentMethod_Credit card (automatic),0.0045364147515641285
+SeniorCitizen,0.004462860150586318
+DeviceProtection_Yes,0.004005209003143673
+PaymentMethod_Mailed check,0.0037609727142028132
+PhoneService_Yes,0.001969752236338345
+MultipleLines_No phone service,0.00174645908067225
+PhoneService_No,0.0016975110397680802

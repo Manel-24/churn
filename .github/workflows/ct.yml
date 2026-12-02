@@ -1,0 +1,78 @@
+# Continuous Training
+# Triggers:
+#   * new data version (data/raw/*.dvc changed) or new params / training code on main
+#   * weekly schedule (fresh data)
+#   * repository_dispatch "retrain" - sent by the monitoring stack when drift is detected
+#   * manual run
+# Steps: get versioned data -> dvc repro -> metrics diff vs main -> quality gate
+#        -> (optional) register + promote in the MLflow registry -> artefacts / report
+name: CT
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/raw/*.dvc"
+      - "params.yaml"
+      - "dvc.yaml"
+      - "src/churn/**"
+  schedule:
+    - cron: "0 3 * * 1"
+  repository_dispatch:
+    types: [retrain]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why retrain?"
+        default: manual
+
+permissions:
+  contents: read
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/ci.txt dvc==3.56.0 pathspec==0.12.1 -e .
+      - name: Trigger context
+        run: |
+          echo "### Continuous Training run" >> "$GITHUB_STEP_SUMMARY"
+          echo "- trigger: \`${{ github.event_name }}\` ${{ github.event.inputs.reason || github.event.client_payload.reason }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Get the versioned dataset
+        # `dvc pull` when the remote is reachable (S3 / GDrive credentials as secrets),
+        # otherwise re-download the public source and check it matches the DVC hash.
+        run: |
+          dvc pull data/raw/telco_churn.csv.dvc || python -m churn.data.ingest
+          dvc status data/raw/telco_churn.csv.dvc
+      - name: Reproduce the pipeline
+        run: dvc repro --force
+      - name: Metrics vs main
+        run: |
+          echo "#### Metrics (this run vs main)" >> "$GITHUB_STEP_SUMMARY"
+          dvc metrics diff main --md >> "$GITHUB_STEP_SUMMARY" || dvc metrics show --md >> "$GITHUB_STEP_SUMMARY"
+      - name: Quality gate
+        run: python -m churn.models.evaluate --strict
+      - name: Register + champion/challenger promotion
+        if: env.MLFLOW_TRACKING_URI != ''
+        run: |
+          python -m churn.models.registry register
+          python -m churn.models.registry promote | tee promotion.json
+          cat promotion.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trained-model-${{ github.run_number }}
+          path: |
+            models/
+            metrics/
+            reports/figures/
+            dvc.lock

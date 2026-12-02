@@ -1,0 +1,121 @@
+# Continuous Integration: runs on every push / pull request.
+# lint -> unit tests -> integration tests -> DAG validation -> Docker build + container smoke test
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.8.0
+      - name: Ruff lint
+        run: ruff check src api tests airflow scripts --output-format=github
+      - name: Ruff format check
+        run: ruff format --check src api tests airflow scripts
+
+  unit-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/ci.txt -e .
+      - name: Unit tests (data, features, model, monitoring)
+        run: |
+          pytest tests/unit -v --cov=src/churn --cov-report=xml --cov-report=term \
+                 --junitxml=reports/junit-unit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-reports
+          path: |
+            reports/junit-unit.xml
+            coverage.xml
+
+  integration-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/ci.txt -e .
+      - name: Integration tests (API endpoints / payload / latency + MLflow registry lifecycle)
+        run: pytest tests/integration -v --junitxml=reports/junit-integration.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-test-reports
+          path: reports/junit-integration.xml
+
+  dag-validation:
+    needs: lint
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_HOME: /tmp/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install Airflow (official constraints)
+        run: |
+          pip install "apache-airflow==2.10.3" pytest pandas pyyaml \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.3/constraints-3.11.txt"
+      - run: airflow db migrate
+      - name: DAG integrity tests (imports, structure, retries / callbacks / timeouts)
+        run: pytest tests/dags -v -p no:cacheprovider
+
+  docker-build:
+    needs: [unit-tests, integration-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build inference image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          tags: churn-api:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build training image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/train.Dockerfile
+          tags: churn-train:ci
+          cache-from: type=gha
+      - name: Container starts and answers /health
+        run: |
+          docker run -d --name api -p 8000:8000 churn-api:ci
+          for i in $(seq 1 20); do curl -fs localhost:8000/health && break; sleep 2; done
+          curl -fs localhost:8000/health | grep -q '"status"'
+          docker image ls churn-api:ci --format 'image size: {{.Size}}'

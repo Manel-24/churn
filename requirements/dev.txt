@@ -1,0 +1,6 @@
+# Local development: CI tooling + DVC + notebooks
+-r ci.txt
+dvc==3.56.0
+pathspec==0.12.1        # dvc 3.56 is incompatible with newer pathspec
+jupyter==1.1.1
+seaborn==0.13.2
