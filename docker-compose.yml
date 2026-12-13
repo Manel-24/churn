@@ -27,6 +27,8 @@ x-airflow-common: &airflow-common
     PUSHGATEWAY_URL: pushgateway:9091
     API_PROD_URL: http://api-prod:8000
     API_STAGING_URL: http://api-staging:8000
+    GITHUB_REPO: ${GITHUB_REPO:-}
+    GITHUB_DISPATCH_TOKEN: ${GITHUB_DISPATCH_TOKEN:-}
     GIT_PYTHON_REFRESH: quiet
   volumes:
     - ./airflow/dags:/opt/airflow/dags

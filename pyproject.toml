@@ -1,4 +1,4 @@
-https://github.com/Manel-24[build-system]
+[build-system]
 requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
