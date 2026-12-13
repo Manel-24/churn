@@ -48,6 +48,17 @@ jobs:
         run: |
           echo "### Continuous Training run" >> "$GITHUB_STEP_SUMMARY"
           echo "- trigger: \`${{ github.event_name }}\` ${{ github.event.inputs.reason || github.event.client_payload.reason }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Configure DVC storage credentials
+        env:
+          DVC_USER: ${{ secrets.DVC_USER }}
+          DVC_PASSWORD: ${{ secrets.DVC_PASSWORD }}
+        run: |
+            if dvc remote list | awk '$1 == "storage" { found=1 } END { exit !found }'; then
+              dvc remote modify --local storage user "$DVC_USER"
+              dvc remote modify --local storage password "$DVC_PASSWORD"
+            else
+              echo "::warning::DVC remote 'storage' is not configured; skipping its credentials."
+            fi
       - name: Get the versioned dataset
         # `dvc pull` when the remote is reachable (S3 / GDrive credentials as secrets),
         # otherwise re-download the public source and check it matches the DVC hash.

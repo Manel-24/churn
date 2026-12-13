@@ -13,6 +13,7 @@ to avoid retraining loops.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 
 from churn_dag_utils import DEFAULT_ARGS
@@ -25,6 +26,30 @@ from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 
 COOLDOWN = timedelta(hours=6)
 LAST_TRIGGER_VAR = "churn_last_retrain_trigger"
+
+
+def _dispatch_retraining(reason: list[str]) -> None:
+    repo = os.getenv("GITHUB_REPO")
+    token = os.getenv("GITHUB_DISPATCH_TOKEN")
+    if not repo or not token:
+        return
+
+    import requests
+
+    response = requests.post(
+        f"https://api.github.com/repos/{repo}/dispatches",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        json={
+            "event_type": "retrain",
+            "client_payload": {"reason": "; ".join(reason)},
+        },
+        timeout=10,
+    )
+    response.raise_for_status()
 
 
 def _drift():
@@ -63,8 +88,9 @@ def _decide(ti):
     if last and datetime.fromisoformat(last) > datetime.utcnow() - COOLDOWN:
         ti.xcom_push(key="reasons", value=reasons + ["cooldown active"])
         return "no_retraining"
-    Variable.set(LAST_TRIGGER_VAR, datetime.utcnow().isoformat())
     ti.xcom_push(key="reasons", value=reasons)
+    _dispatch_retraining(reasons)
+    Variable.set(LAST_TRIGGER_VAR, datetime.utcnow().isoformat())
     return "trigger_retraining"
 
 
