@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Estimez le risque de résiliation d’un client télécom." />
+    <title>Retention Studio — Analyse du churn</title>
+    <style>
+      :root {
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #17233c;
+        background: #f3f6fb;
+        --navy: #101c35;
+        --muted: #748099;
+        --line: #e4e9f1;
+        --teal: #087f82;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        min-width: 320px;
+        margin: 0;
+        background: radial-gradient(ellipse at 92% 0, #d9efed 0, transparent 30rem), #f3f6fb;
+      }
+      button, input, select { font: inherit; }
+      button, select { cursor: pointer; }
+      .topbar {
+        min-height: 72px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 0 clamp(18px, 5vw, 72px);
+        background: var(--navy);
+        color: white;
+      }
+      .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
+      .brand-mark {
+        width: 38px; height: 38px; display: grid; place-items: center;
+        border-radius: 12px; background: #a7e6dc; color: #10243b; font-weight: 850;
+      }
+      .brand strong, .brand small { display: block; }
+      .brand strong { font-size: 14px; letter-spacing: .02em; }
+      .brand small { margin-top: 3px; color: #a8b4c9; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+      .topbar-right, .api-state { display: flex; align-items: center; gap: 12px; }
+      .api-state { color: #c9d4e5; font-size: 12px; }
+      .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #e8b44b; }
+      .status-dot.online { background: #61d2a4; box-shadow: 0 0 0 4px #61d2a426; }
+      .status-dot.offline { background: #ff7b78; box-shadow: 0 0 0 4px #ff7b7826; }
+      .environment {
+        padding: 7px 10px; border: 1px solid #ffffff30; border-radius: 7px;
+        color: #d7e2f1; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+      }
+      main { width: min(1200px, calc(100% - 40px)); margin: 40px auto 55px; }
+      .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 22px; }
+      .eyebrow { margin: 0 0 9px; color: var(--teal); font-size: 11px; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+      h1, h2, p { margin-top: 0; }
+      h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(26px, 4vw, 36px); letter-spacing: -.045em; }
+      .intro-copy { max-width: 620px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+      .docs-link { flex: 0 0 auto; color: #05676a; font-size: 13px; font-weight: 700; text-decoration: none; }
+      .docs-link:hover, footer a:hover { text-decoration: underline; }
+      .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; margin-bottom: 19px; }
+      .summary-card, .panel {
+        border: 1px solid #e8edf4; border-radius: 14px; background: white;
+        box-shadow: 0 8px 28px #1a2d4a0a;
+      }
+      .summary-card { min-height: 85px; padding: 16px 19px; }
+      .summary-label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+      .summary-value { color: var(--navy); font-size: 14px; font-weight: 750; }
+      .content-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, .85fr); align-items: start; gap: 19px; }
+      .panel { padding: clamp(19px, 3vw, 29px); }
+      .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+      .panel-heading h2 { margin-bottom: 6px; color: var(--navy); font-size: 18px; letter-spacing: -.02em; }
+      .panel-heading p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+      .step { flex: 0 0 auto; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 9px; background: #e9f6f4; color: #05676a; font-size: 12px; font-weight: 800; }
+      .form-section + .form-section { margin-top: 23px; padding-top: 21px; border-top: 1px solid var(--line); }
+      .section-title { margin: 0 0 15px; color: #41506a; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+      .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+      .field { min-width: 0; }
+      .field.full { grid-column: 1 / -1; }
+      label { display: block; margin-bottom: 7px; color: #34425a; font-size: 12px; font-weight: 700; }
+      .optional { color: #929db0; font-weight: 500; }
+      input, select {
+        width: 100%; height: 41px; padding: 0 11px; border: 1px solid #dce3ed; border-radius: 8px;
+        outline: 0; background: white; color: #1d2b45; font-size: 13px;
+      }
+      input:focus, select:focus { border-color: #3aaba6; box-shadow: 0 0 0 3px #087f821f; }
+      input::placeholder { color: #aab3c2; }
+      .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+      .form-note { max-width: 260px; margin: 0; color: #8a95a8; font-size: 11px; line-height: 1.5; }
+      .primary-button {
+        min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+        padding: 0 17px; border: 0; border-radius: 8px; background: var(--teal); color: white;
+        font-size: 13px; font-weight: 750;
+      }
+      .primary-button:hover:not(:disabled) { background: #05676a; }
+      .primary-button:disabled { cursor: wait; opacity: .65; }
+      .result-panel { position: sticky; top: 20px; }
+      .result-shell { min-height: 290px; display: flex; flex-direction: column; }
+      .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 22px 10px; text-align: center; }
+      .empty-icon { width: 56px; height: 56px; display: grid; place-items: center; margin-bottom: 16px; border: 1px solid #e1efee; border-radius: 18px; background: #f0f8f7; color: #05676a; font-size: 22px; font-weight: 800; }
+      .empty-state h3 { margin: 0 0 8px; color: #283852; font-size: 15px; }
+      .empty-state p { max-width: 240px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+      .empty-state[hidden], .prediction-result[hidden], .feedback-card[hidden] { display: none; }
+      .result-card { padding: 19px; border: 1px solid #e4eaf2; border-radius: 12px; background: #f9fbfd; }
+      .result-card.risk-low { border-color: #cde9dc; background: #f1faf5; }
+      .result-card.risk-medium { border-color: #f1dfb8; background: #fffaf0; }
+      .result-card.risk-high { border-color: #f0d0cc; background: #fff5f3; }
+      .result-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+      .result-topline span:first-child { color: #69768c; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+      .risk-badge { padding: 6px 9px; border-radius: 20px; background: #e9edf3; color: #44516a; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+      .risk-low .risk-badge { background: #dbf1e5; color: #17613d; }
+      .risk-medium .risk-badge { background: #f8ebca; color: #79550b; }
+      .risk-high .risk-badge { background: #f7ded9; color: #9c3d31; }
+      .probability { display: flex; align-items: baseline; gap: 4px; color: var(--navy); }
+      .probability strong { font-size: 48px; letter-spacing: -.06em; }
+      .probability span { color: #79859a; font-size: 15px; font-weight: 700; }
+      .probability-label { margin: 0 0 14px; color: #718098; font-size: 12px; }
+      .meter { height: 8px; overflow: hidden; border-radius: 10px; background: #e6ebf2; }
+      .meter-fill { width: 0; height: 100%; border-radius: inherit; background: var(--teal); transition: width .45s ease; }
+      .risk-high .meter-fill { background: #d55d4e; }
+      .risk-medium .meter-fill { background: #d49a27; }
+      .result-details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 17px; padding-top: 14px; border-top: 1px solid #5c6b8224; }
+      .detail-label, .detail-value { display: block; }
+      .detail-label { margin-bottom: 5px; color: #8994a8; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+      .detail-value { overflow-wrap: anywhere; color: #35435c; font-size: 11px; font-weight: 700; }
+      .recommendation { margin: 14px 0 0; color: #56647a; font-size: 12px; line-height: 1.55; }
+      .feedback-card { margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 11px; }
+      .feedback-card h3 { margin: 0 0 5px; color: #2b3952; font-size: 13px; }
+      .feedback-card p { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+      .feedback-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .feedback-button { min-height: 37px; border: 1px solid #dce3ed; border-radius: 7px; background: white; color: #34425a; font-size: 10px; font-weight: 700; }
+      .feedback-button:hover:not(:disabled) { border-color: #6bb5ad; background: #f2faf8; }
+      .feedback-button:disabled { cursor: default; opacity: .6; }
+      .notice { display: none; margin: 0 0 15px; padding: 11px 13px; border: 1px solid #f0d0cc; border-radius: 8px; background: #fff5f3; color: #913e34; font-size: 12px; line-height: 1.5; }
+      .notice.visible { display: block; }
+      .notice.success { border-color: #cde9dc; background: #f1faf5; color: #17613d; }
+      .feedback-message { min-height: 15px; margin: 9px 0 0 !important; color: #05676a !important; font-weight: 700; }
+      .disclaimer { margin: 16px 2px 0; color: #8a95a8; font-size: 10px; line-height: 1.6; }
+      footer { padding: 0 20px 24px; color: #8b96a8; font-size: 11px; text-align: center; }
+      footer a { color: #52657e; text-decoration: none; }
+      @media (max-width: 850px) { .content-grid { grid-template-columns: 1fr; } .result-panel { position: static; } .result-shell { min-height: 220px; } }
+      @media (max-width: 600px) {
+        .topbar { min-height: 64px; padding: 0 15px; }
+        .api-state { font-size: 0; }
+        .environment { padding: 6px 8px; font-size: 9px; }
+        main { width: min(100% - 24px, 560px); margin-top: 27px; }
+        .intro { display: block; }
+        .docs-link { display: inline-block; margin-top: 13px; }
+        .summary-grid { grid-template-columns: 1fr; gap: 8px; }
+        .summary-card { min-height: 0; padding: 12px 14px; }
+        .summary-label { display: inline; margin: 0 9px 0 0; }
+        .summary-value { font-size: 13px; }
+        .panel { padding: 19px 15px; }
+        .field-grid { grid-template-columns: 1fr; }
+        .field.full { grid-column: auto; }
+        .form-actions { align-items: stretch; flex-direction: column; }
+        .form-note { max-width: none; }
+        .primary-button { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Retention Studio, accueil">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span><strong>Retention Studio</strong><small>Telco intelligence</small></span>
+      </a>
+      <div class="topbar-right">
+        <div class="api-state" aria-live="polite">
+          <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+          <span id="api-status">Connexion à l’API…</span>
+        </div>
+        <span id="environment-badge" class="environment">—</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">Espace de rétention client</p>
+          <h1 id="page-title">Analyse de churn</h1>
+          <p class="intro-copy">
+            Estimez le risque de résiliation à partir du profil et des services du client pour
+            orienter une action de rétention.
+          </p>
+        </div>
+        <a class="docs-link" href="/docs" target="_blank" rel="noreferrer">Contrat API ↗</a>
+      </section>
+
+      <section class="summary-grid" aria-label="État du modèle">
+        <article class="summary-card"><span class="summary-label">API</span><span id="api-summary" class="summary-value">Vérification…</span></article>
+        <article class="summary-card"><span class="summary-label">Modèle actif</span><span id="model-summary" class="summary-value">Chargement…</span></article>
+        <article class="summary-card"><span class="summary-label">Seuil</span><span id="threshold-summary" class="summary-value">—</span></article>
+      </section>
+      <div id="notice" class="notice" role="alert" aria-live="assertive"></div>
+
+      <div class="content-grid">
+        <section class="panel" aria-labelledby="form-title">
+          <div class="panel-heading">
+            <div><h2 id="form-title">Profil du client</h2><p>Renseignez les informations connues pour lancer une estimation.</p></div>
+            <span class="step" aria-hidden="true">01</span>
+          </div>
+          <form id="prediction-form">
+            <section class="form-section" aria-labelledby="profile-title">
+              <h3 id="profile-title" class="section-title">Profil</h3>
+              <div class="field-grid">
+                <div class="field"><label for="customerID">Référence client <span class="optional">(facultatif)</span></label><input id="customerID" name="customerID" type="text" placeholder="Ex. 7590-VHVEG" /></div>
+                <div class="field"><label for="gender">Genre</label><select id="gender" name="gender" required><option>Female</option><option>Male</option></select></div>
+                <div class="field"><label for="SeniorCitizen">Senior</label><select id="SeniorCitizen" name="SeniorCitizen" required><option value="0">Non</option><option value="1">Oui</option></select></div>
+                <div class="field"><label for="tenure">Ancienneté (mois)</label><input id="tenure" name="tenure" type="number" min="0" max="120" step="1" value="1" required /></div>
+                <div class="field"><label for="Partner">En couple</label><select id="Partner" name="Partner" required><option>Yes</option><option>No</option></select></div>
+                <div class="field"><label for="Dependents">Personnes à charge</label><select id="Dependents" name="Dependents" required><option>No</option><option>Yes</option></select></div>
+              </div>
+            </section>
+            <section class="form-section" aria-labelledby="services-title">
+              <h3 id="services-title" class="section-title">Services</h3>
+              <div class="field-grid">
+                <div class="field"><label for="PhoneService">Téléphonie</label><select id="PhoneService" name="PhoneService" required><option>No</option><option>Yes</option></select></div>
+                <div class="field"><label for="MultipleLines">Lignes multiples</label><select id="MultipleLines" name="MultipleLines" required><option>No phone service</option><option>No</option><option>Yes</option></select></div>
+                <div class="field"><label for="InternetService">Internet</label><select id="InternetService" name="InternetService" required><option>DSL</option><option>Fiber optic</option><option>No</option></select></div>
+                <div class="field"><label for="OnlineSecurity">Sécurité en ligne</label><select id="OnlineSecurity" name="OnlineSecurity" required><option>No</option><option>Yes</option><option>No internet service</option></select></div>
+                <div class="field"><label for="OnlineBackup">Sauvegarde en ligne</label><select id="OnlineBackup" name="OnlineBackup" required><option>Yes</option><option>No</option><option>No internet service</option></select></div>
+                <div class="field"><label for="DeviceProtection">Protection des appareils</label><select id="DeviceProtection" name="DeviceProtection" required><option>No</option><option>Yes</option><option>No internet service</option></select></div>
+                <div class="field"><label for="TechSupport">Support technique</label><select id="TechSupport" name="TechSupport" required><option>No</option><option>Yes</option><option>No internet service</option></select></div>
+                <div class="field"><label for="StreamingTV">Streaming TV</label><select id="StreamingTV" name="StreamingTV" required><option>No</option><option>Yes</option><option>No internet service</option></select></div>
+                <div class="field"><label for="StreamingMovies">Streaming films</label><select id="StreamingMovies" name="StreamingMovies" required><option>No</option><option>Yes</option><option>No internet service</option></select></div>
+              </div>
+            </section>
+            <section class="form-section" aria-labelledby="billing-title">
+              <h3 id="billing-title" class="section-title">Contrat et facturation</h3>
+              <div class="field-grid">
+                <div class="field"><label for="Contract">Type de contrat</label><select id="Contract" name="Contract" required><option>Month-to-month</option><option>One year</option><option>Two year</option></select></div>
+                <div class="field"><label for="PaperlessBilling">Facture dématérialisée</label><select id="PaperlessBilling" name="PaperlessBilling" required><option>Yes</option><option>No</option></select></div>
+                <div class="field full"><label for="PaymentMethod">Mode de paiement</label><select id="PaymentMethod" name="PaymentMethod" required><option>Electronic check</option><option>Mailed check</option><option>Bank transfer (automatic)</option><option>Credit card (automatic)</option></select></div>
+                <div class="field"><label for="MonthlyCharges">Facture mensuelle ($)</label><input id="MonthlyCharges" name="MonthlyCharges" type="number" min="0" max="500" step="0.01" value="29.85" required /></div>
+                <div class="field"><label for="TotalCharges">Total facturé ($) <span class="optional">(facultatif)</span></label><input id="TotalCharges" name="TotalCharges" type="number" min="0" max="60000" step="0.01" value="29.85" /></div>
+              </div>
+            </section>
+            <div class="form-actions">
+              <p class="form-note">Les données sont envoyées à l’API locale pour calculer le score de risque.</p>
+              <button id="submit-button" class="primary-button" type="submit"><span aria-hidden="true">↗</span><span id="submit-label">Estimer le risque de churn</span></button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="panel result-panel" aria-labelledby="result-title">
+          <div class="panel-heading">
+            <div><h2 id="result-title">Résultat de l’analyse</h2><p>Score du modèle et niveau de risque estimé.</p></div>
+            <span class="step" aria-hidden="true">02</span>
+          </div>
+          <div class="result-shell" aria-live="polite">
+            <div id="empty-state" class="empty-state">
+              <span class="empty-icon" aria-hidden="true">↗</span>
+              <h3>En attente d’un profil</h3>
+              <p>Complétez le formulaire pour afficher la probabilité de résiliation.</p>
+            </div>
+            <div id="prediction-result" class="prediction-result" hidden>
+              <div id="result-card" class="result-card">
+                <div class="result-topline"><span>Probabilité estimée</span><span id="risk-badge" class="risk-badge">—</span></div>
+                <div class="probability"><strong id="probability-value">—</strong><span>%</span></div>
+                <p id="prediction-label" class="probability-label">de risque de résiliation</p>
+                <div class="meter" role="progressbar" aria-label="Probabilité de résiliation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="meter-fill" class="meter-fill"></div></div>
+                <div class="result-details">
+                  <div><span class="detail-label">Modèle</span><span id="result-model" class="detail-value">—</span></div>
+                  <div><span class="detail-label">Référence</span><span id="result-customer" class="detail-value">—</span></div>
+                </div>
+                <p id="recommendation" class="recommendation"></p>
+              </div>
+              <section id="feedback-card" class="feedback-card" aria-labelledby="feedback-title" hidden>
+                <h3 id="feedback-title">Le résultat est-il confirmé ?</h3>
+                <p>Votre retour contribue au suivi de la performance du modèle.</p>
+                <div class="feedback-actions">
+                  <button class="feedback-button" type="button" data-actual="1">Le client a résilié</button>
+                  <button class="feedback-button" type="button" data-actual="0">Le client est resté</button>
+                </div>
+                <p id="feedback-message" class="feedback-message" aria-live="polite"></p>
+              </section>
+            </div>
+          </div>
+          <p class="disclaimer">Une estimation statistique ne constitue pas une décision. Vérifiez le contexte client avant toute action.</p>
+        </aside>
+      </div>
+    </main>
+    <footer>Retention Studio · MLOps demo &nbsp;·&nbsp; <a href="/docs" target="_blank" rel="noreferrer">Documentation API</a></footer>
+
+    <script>
+      const form = document.getElementById("prediction-form");
+      const notice = document.getElementById("notice");
+      const submitButton = document.getElementById("submit-button");
+      const submitLabel = document.getElementById("submit-label");
+      const statusDot = document.getElementById("status-dot");
+      let latestPrediction = null;
+
+      async function requestJson(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || `Erreur HTTP ${response.status}`);
+        return body;
+      }
+
+      function showNotice(message, success = false) {
+        notice.textContent = message;
+        notice.className = `notice visible${success ? " success" : ""}`;
+      }
+
+      async function loadModelStatus() {
+        try {
+          const [health, model] = await Promise.all([requestJson("/health"), requestJson("/model-info")]);
+          document.getElementById("api-status").textContent = "API opérationnelle";
+          document.getElementById("api-summary").textContent = health.model_loaded ? "Opérationnelle" : "Modèle indisponible";
+          document.getElementById("model-summary").textContent = model.version;
+          document.getElementById("threshold-summary").textContent = `${Math.round(model.threshold * 100)} %`;
+          document.getElementById("environment-badge").textContent = health.environment;
+          statusDot.className = `status-dot${health.model_loaded ? " online" : " offline"}`;
+          if (!health.model_loaded) showNotice("L’API répond, mais aucun modèle n’est chargé.");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Erreur inconnue";
+          document.getElementById("api-status").textContent = "API indisponible";
+          document.getElementById("api-summary").textContent = "Indisponible";
+          document.getElementById("model-summary").textContent = "Non chargé";
+          statusDot.className = "status-dot offline";
+          showNotice(`Impossible de charger l’état du modèle : ${message}`);
+        }
+      }
+
+      function buildPayload(values) {
+        const total = values.get("TotalCharges");
+        return {
+          customerID: values.get("customerID").trim() || null,
+          gender: values.get("gender"),
+          SeniorCitizen: Number(values.get("SeniorCitizen")),
+          Partner: values.get("Partner"),
+          Dependents: values.get("Dependents"),
+          tenure: Number(values.get("tenure")),
+          PhoneService: values.get("PhoneService"),
+          MultipleLines: values.get("MultipleLines"),
+          InternetService: values.get("InternetService"),
+          OnlineSecurity: values.get("OnlineSecurity"),
+          OnlineBackup: values.get("OnlineBackup"),
+          DeviceProtection: values.get("DeviceProtection"),
+          TechSupport: values.get("TechSupport"),
+          StreamingTV: values.get("StreamingTV"),
+          StreamingMovies: values.get("StreamingMovies"),
+          Contract: values.get("Contract"),
+          PaperlessBilling: values.get("PaperlessBilling"),
+          PaymentMethod: values.get("PaymentMethod"),
+          MonthlyCharges: Number(values.get("MonthlyCharges")),
+          TotalCharges: total === "" ? null : Number(total),
+        };
+      }
+
+      function renderPrediction(prediction) {
+        latestPrediction = prediction;
+        const probability = Math.round(prediction.churn_probability * 100);
+        const names = { low: "Faible", medium: "Modéré", high: "Élevé" };
+        const advice = {
+          low: "Risque limité. Maintenez le suivi et les actions de fidélisation habituelles.",
+          medium: "Surveillez le compte et vérifiez les irritants ou les besoins de service.",
+          high: "Priorisez un contact personnalisé et examinez les options de contrat adaptées.",
+        };
+        document.getElementById("result-card").className = `result-card risk-${prediction.risk_level}`;
+        document.getElementById("risk-badge").textContent = `Risque ${names[prediction.risk_level]}`;
+        document.getElementById("probability-value").textContent = probability;
+        document.getElementById("prediction-label").textContent = prediction.churn
+          ? "de risque — churn prédit"
+          : "de risque — client prédit fidèle";
+        document.getElementById("meter-fill").style.width = `${probability}%`;
+        document.querySelector(".meter").setAttribute("aria-valuenow", probability);
+        document.getElementById("result-model").textContent = prediction.model_version;
+        document.getElementById("result-customer").textContent = prediction.customerID || "Sans référence";
+        document.getElementById("recommendation").textContent = advice[prediction.risk_level];
+        document.getElementById("empty-state").hidden = true;
+        document.getElementById("prediction-result").hidden = false;
+        document.getElementById("feedback-card").hidden = false;
+        document.getElementById("feedback-message").textContent = "";
+        document.querySelectorAll(".feedback-button").forEach((button) => { button.disabled = false; });
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+        notice.className = "notice";
+        submitButton.disabled = true;
+        submitLabel.textContent = "Analyse en cours…";
+        try {
+          const prediction = await requestJson("/predict", {
+            method: "POST",
+            body: JSON.stringify(buildPayload(new FormData(form))),
+          });
+          renderPrediction(prediction);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Erreur inconnue";
+          showNotice(`La prédiction a échoué : ${message}`);
+        } finally {
+          submitButton.disabled = false;
+          submitLabel.textContent = "Estimer le risque de churn";
+        }
+      });
+
+      document.querySelectorAll(".feedback-button").forEach((button) => {
+        button.addEventListener("click", async () => {
+          if (!latestPrediction) {
+            showNotice("Lancez d’abord une prédiction avant d’envoyer un retour.");
+            return;
+          }
+          document.querySelectorAll(".feedback-button").forEach((item) => { item.disabled = true; });
+          try {
+            await requestJson("/feedback", {
+              method: "POST",
+              body: JSON.stringify({ request_id: latestPrediction.request_id, actual: Number(button.dataset.actual) }),
+            });
+            document.getElementById("feedback-message").textContent = "Merci, votre retour a été enregistré.";
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Erreur inconnue";
+            showNotice(`Le retour n’a pas pu être envoyé : ${message}`);
+            document.querySelectorAll(".feedback-button").forEach((item) => { item.disabled = false; });
+          }
+        });
+      });
+
+      loadModelStatus();
+    </script>
+  </body>
+</html>

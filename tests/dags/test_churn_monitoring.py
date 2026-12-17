@@ -25,7 +25,7 @@ def test_dispatches_retraining_to_github(decide_retraining, monkeypatch):
     import requests
 
     monkeypatch.setenv("GITHUB_REPO", "owner/churn")
-    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "mocked")
+    monkeypatch.setenv("GITHUB_DISPATCH_TOKEN", "test-token")
     response = Mock()
     post = Mock(return_value=response)
     monkeypatch.setattr(requests, "post", post)
@@ -41,7 +41,7 @@ def test_dispatches_retraining_to_github(decide_retraining, monkeypatch):
         "https://api.github.com/repos/owner/churn/dispatches",
         headers={
             "Accept": "application/vnd.github+json",
-            "Authorization": "Bearer mocked",
+            "Authorization": "Bearer test-token",
             "X-GitHub-Api-Version": "2022-11-28",
         },
         json={

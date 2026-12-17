@@ -26,6 +26,7 @@ RUN useradd --create-home --uid 1000 app \
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 COPY --chown=app:app api ./api
+COPY --chown=app:app frontend ./frontend
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \

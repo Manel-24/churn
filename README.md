@@ -70,6 +70,7 @@ The pipeline is reproducible from scratch with one command: `make all`.
 
 | Service | URL | Credentials |
 |---|---|---|
+| Customer web UI | http://localhost:8000/ | |
 | API production (Swagger) | http://localhost:8000/docs | |
 | API staging | http://localhost:8001/docs | |
 | MLflow | http://localhost:5001 | |

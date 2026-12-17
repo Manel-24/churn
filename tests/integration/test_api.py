@@ -69,6 +69,13 @@ def test_health(client):
     assert body["status"] == "ok" and body["model_loaded"] is True
 
 
+def test_frontend_is_served(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Estimer le risque de churn" in response.text
+
+
 def test_model_info(client):
     assert client.get("/model-info").json()["source"] == "file"
 

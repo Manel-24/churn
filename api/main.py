@@ -2,6 +2,7 @@
 
 Endpoints
 ---------
+GET  /                customer-facing churn prediction interface
 GET  /health          liveness + model status (used by Docker / CD health checks)
 GET  /model-info      served model version / source
 POST /predict         score one customer
@@ -18,10 +19,11 @@ import os
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from api.model_loader import store
@@ -96,6 +98,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+FRONTEND_INDEX = Path(__file__).resolve().parents[1] / "frontend" / "index.html"
+
 
 @app.middleware("http")
 async def metrics_middleware(request: Request, call_next):
@@ -113,6 +117,11 @@ async def metrics_middleware(request: Request, call_next):
         REQUESTS.labels(request.method, endpoint, str(response.status_code)).inc()
     response.headers["X-Process-Time-Ms"] = f"{elapsed * 1000:.2f}"
     return response
+
+
+@app.get("/", include_in_schema=False)
+def frontend():
+    return FileResponse(FRONTEND_INDEX)
 
 
 def _risk(p: float) -> str:
